@@ -7,10 +7,10 @@
 package connectionmanager
 
 import (
-	"log"
 	v1 "networkservice/api/siemens_iedge_dmapi_v1"
 	"networkservice/internal/networking/common"
 	"networkservice/internal/networking/interfaces"
+	log "networkservice/pkg/logger"
 
 	nm "github.com/Wifx/gonetworkmanager/v2"
 )
@@ -22,7 +22,7 @@ func NewConnectionUtils() interfaces.ConnectionUtils {
 }
 
 func (c *ConnUtils) ConfigureGateway(connSettings nm.ConnectionSettings, priority common.RouteMetricPriority) {
-	log.Println("Configuring gateway route metric...")
+	log.TRACE("Configuring gateway route metric...")
 
 	// Only if ipv4 settings does not exist, create the map
 	if _, ok := connSettings[common.IPV4Key]; !ok || connSettings[common.IPV4Key] == nil {
@@ -34,19 +34,19 @@ func (c *ConnUtils) ConfigureGateway(connSettings nm.ConnectionSettings, priorit
 	// when NetworkManager tries to apply the settings.
 	// Since GSM & Ethernet connections do not use IPv6 configurations, this is acceptable.
 	c.CleanIPv6Settings(connSettings)
-	log.Println("Gateway route metric configured successfully")
+	log.TRACE("Gateway route metric configured successfully")
 }
 
 func (c *ConnUtils) RetrieveDeviceName(settings nm.ConnectionSettings) string {
-	log.Println("Retrieving device name for connection...")
+	log.TRACE("Retrieving device name for connection...")
 	connMap, ok := settings[common.ConnectionKey]
 	if !ok || connMap == nil {
-		log.Println(common.LogNoConnectionKey)
+		log.TRACE(common.LogNoConnectionKey)
 		return ""
 	}
 
 	if interfaceName, ok := connMap[common.InterfaceNameKey].(string); ok {
-		log.Println("Interface name retrieved from connection map: ", interfaceName)
+		log.TRACE("Interface name retrieved from connection map: ", interfaceName)
 		return interfaceName
 	}
 	return ""
@@ -54,7 +54,6 @@ func (c *ConnUtils) RetrieveDeviceName(settings nm.ConnectionSettings) string {
 
 func (c *ConnUtils) ConfigureDNS(connSettings nm.ConnectionSettings, dnsConfig *v1.Interface_Dns) {
 	if dnsConfig != nil {
-		log.Println("Configuring DNS for connection...")
 
 		// Only if ipv4 settings does not exist, create the map
 		if ipv4Map, ok := connSettings[common.IPV4Key]; !ok || ipv4Map == nil {
@@ -62,26 +61,25 @@ func (c *ConnUtils) ConfigureDNS(connSettings nm.ConnectionSettings, dnsConfig *
 		}
 
 		if len(dnsConfig.PrimaryDNS) > 0 {
-			log.Println("Setting Primary DNS for connection")
 			primaryDNS := common.IPToUInt32LI(dnsConfig.PrimaryDNS)
 			connSettings[common.IPV4Key][common.DNSKey] = []uint32{primaryDNS}
 
 			if len(dnsConfig.SecondaryDNS) > 0 {
-				log.Println("Setting Secondary DNS for connection")
+				log.TRACE("Setting Secondary DNS for connection")
 				secondaryDNS := common.IPToUInt32LI(dnsConfig.SecondaryDNS)
 				connSettings[common.IPV4Key][common.DNSKey] = []uint32{primaryDNS, secondaryDNS}
 			}
 		}
 
 		// Ignore automatic DNS settings from DHCP
-		log.Println("Setting to ignore automatic DNS from DHCP for connection")
+		log.TRACE("Setting to ignore automatic DNS from DHCP for connection")
 		connSettings[common.IPV4Key][common.DNSIgnoreAutoKey] = 1
 
-		log.Println("DNS configuration for connection completed")
+		log.TRACE("DNS configuration for connection completed")
 		return
 	}
 
-	log.Println("No DNS configuration provided, skipping DNS setup for connection")
+	log.TRACE("No DNS configuration provided, skipping DNS setup for connection")
 }
 
 func (c *ConnUtils) CleanIPv6Settings(connSettings nm.ConnectionSettings) {

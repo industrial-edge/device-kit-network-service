@@ -8,10 +8,10 @@ package networking
 
 import (
 	"encoding/json"
-	"log"
 	"math"
 	v1 "networkservice/api/siemens_iedge_dmapi_v1"
 	"networkservice/internal/networking/common"
+	log "networkservice/pkg/logger"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -69,22 +69,26 @@ func dockerNetworkGetMacvlanConnection(interfaceName string) *v1.Interface_L2 {
 	// docker network ls --format "{{.Name}}" --filter driver=macvlan
 	cmdLs := "docker network ls --format \"{{.Name}}\" --filter driver=macvlan"
 	macVlanName, err := execCommand("/bin/bash", "-c", cmdLs).Output()
-	if err != nil || len(macVlanName) <= 0 {
-		log.Println("docker network ls : ", err)
+	if err != nil {
+		log.ERROR("Error occured in listing the docker networks : ", err)
+		return retVal
+	}
+	if len(macVlanName) <= 0 {
+		log.DEBUG("No macvlan docker networks found")
 		return retVal
 	}
 
 	cmdInspect := "docker network inspect " + string(macVlanName)
 	inspectOutJSON, err2 := execCommand("/bin/bash", "-c", cmdInspect).Output()
 	if err2 != nil || len(inspectOutJSON) <= 0 {
-		log.Println("docker network inspect  : ", err2)
+		log.ERROR("Error occured in inspecting the docker network: ", err2)
 		return retVal
 	}
 
 	var structuredData []DockerNetworkLS
 	err = json.Unmarshal(inspectOutJSON, &structuredData)
 	if err != nil {
-		log.Println(err)
+		log.ERROR("Error occured in unmarshalling the docker network inspect output: ", err)
 		return retVal
 	}
 	subnetPrefixString := strings.Split(structuredData[0].IPAM.Config[0].Subnet, "/")
@@ -93,7 +97,7 @@ func dockerNetworkGetMacvlanConnection(interfaceName string) *v1.Interface_L2 {
 	startIP := strings.Split(structuredData[0].IPAM.Config[0].IPRange, "/")
 	startIPPrefix, _ := strconv.ParseUint(startIP[1], 10, 32)
 	// prefix should be between 0-32
-	if startIPPrefix > 32 || startIPPrefix < 0 {
+	if startIPPrefix > 32 {
 		return retVal
 	}
 	exponent := 32 - startIPPrefix

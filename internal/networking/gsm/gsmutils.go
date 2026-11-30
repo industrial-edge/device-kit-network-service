@@ -60,6 +60,7 @@ func validatePassword(password string) bool {
 
 func HasValidGSMConfig(gsmSettings *v1.ConnectionSettings_Gsm) error {
 	if gsmSettings.Gsm == nil {
+
 		return fmt.Errorf("GSM configuration is nil")
 	}
 	gsmSettings.Gsm.Apn = strings.TrimSpace(gsmSettings.Gsm.Apn)

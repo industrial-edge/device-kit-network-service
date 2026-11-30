@@ -8,7 +8,7 @@ package connectionmanager
 
 import (
 	"errors"
-	"log"
+	log "networkservice/pkg/logger"
 	"time"
 
 	"networkservice/internal/networking/common"
@@ -34,14 +34,14 @@ func NewConnectionManager(nm nm.NetworkManager) interfaces.ConnectionHelper {
 }
 
 func (m *ConnectionManager) FindConnectionWithStatus(device nm.Device) (nm.Connection, bool, error) {
-	log.Println("Looking for device active connections..")
+	log.TRACE("Looking for device active connections..")
 	activeConn, err := device.GetPropertyActiveConnection()
 	if err != nil {
-		log.Println("Failed to get active connection: ", err)
+		log.ERROR("Failed to get active connection: ", err)
 		return nil, false, err
 	}
 	if activeConn == nil {
-		log.Println("No active connection found for device")
+		log.DEBUG("No active connection found for device")
 		conn, err := m.getConnection(device)
 		if err != nil {
 			return nil, false, err
@@ -50,19 +50,19 @@ func (m *ConnectionManager) FindConnectionWithStatus(device nm.Device) (nm.Conne
 	}
 	conn, err := activeConn.GetPropertyConnection()
 	if err != nil {
-		log.Println("Failed to get connection from active connection: ", err)
+		log.ERROR("Failed to get connection from active connection: ", err)
 		return nil, false, err
 	}
 	state, err := activeConn.GetPropertyState()
 	if err != nil {
-		log.Println("Failed to get active connection state: ", err)
+		log.ERROR("Failed to get active connection state: ", err)
 		return conn, false, err
 	}
 	if state != nm.NmActiveConnectionStateActivated {
-		log.Println("Active connection found but not in activated state, current state: ", state.String())
+		log.DEBUG("Active connection found but not in activated state, current state: ", state.String())
 		return conn, false, nil
 	}
-	log.Println("Connection with activated state found for device")
+	log.TRACE("Connection with activated state found for device")
 
 	return conn, true, nil
 }
@@ -71,12 +71,12 @@ func (m *ConnectionManager) getConnection(device nm.Device) (nm.Connection, erro
 
 	connections, err := device.GetPropertyAvailableConnections()
 	if err != nil {
-		log.Println("Failed to get available connections: ", err)
+		log.ERROR("Failed to get available connections: ", err)
 		return nil, err
 	}
 
 	if len(connections) == 0 {
-		log.Println("No available connections found for device")
+		log.DEBUG("No available connections found for device")
 		return nil, nil
 	}
 
@@ -84,51 +84,51 @@ func (m *ConnectionManager) getConnection(device nm.Device) (nm.Connection, erro
 	// there should not be more than 1 available connection profile for ethernet devices.
 	// For GSM devices, only 1 connection profile should exist as well
 	// since old profiles are deleted by the RemoveConnection RPC before creating a new one.
-	log.Println("Connection for device retrieved successfully")
+	log.TRACE("Connection for device retrieved successfully")
 	return connections[0], nil
 }
 
 func (m *ConnectionManager) GetConnectionSettings(conn nm.Connection) (nm.ConnectionSettings, error) {
-	log.Println("Getting connection settings...")
+	log.TRACE("Getting connection settings...")
 
 	connSettings, err := conn.GetSettings()
 	if err != nil {
-		log.Println("Failed to get connection settings: ", err)
+		log.ERROR("Failed to get connection settings: ", err)
 		return nil, err
 	}
 
-	log.Println("Connection settings retrieved successfully")
+	log.TRACE("Connection settings retrieved successfully")
 	return connSettings, nil
 }
 
 func (m *ConnectionManager) UpdateConnection(conn nm.Connection, connSettings nm.ConnectionSettings) error {
-	log.Println("Updating connection settings...")
+	log.TRACE("Updating connection settings...")
 
 	if err := conn.Update(connSettings); err != nil {
-		log.Println("Failed to update connection settings: ", err)
+		log.ERROR("Failed to update connection settings: ", err)
 		return err
 	}
 
-	log.Println("Connection settings updated successfully")
+	log.TRACE("Connection settings updated successfully")
 	return nil
 }
 
 func (m *ConnectionManager) AddConnection(connSettings nm.ConnectionSettings) (nm.Connection, error) {
-	log.Println("Adding new connection...")
+	log.TRACE("Adding new connection...")
 
 	nmSettings, err := m.newNetworkManagerSettings()
 	if err != nil {
-		log.Println("Failed to create a NetworkManager settings instance: ", err)
+		log.ERROR("Failed to create a NetworkManager settings instance: ", err)
 		return nil, err
 	}
 
 	conn, err := nmSettings.AddConnection(connSettings)
 	if err != nil {
-		log.Println("Failed to add connection settings: ", err)
+		log.ERROR("Failed to add connection settings: ", err)
 		return nil, err
 	}
 
-	log.Println("Connection added successfully")
+	log.TRACE("Connection added successfully")
 	return conn, nil
 }
 
@@ -153,7 +153,7 @@ func (m *ConnectionManager) retryWithFibonacciBackoff(attempts int, fn func() er
 
 	for i := 1; i <= attempts; i++ {
 		if err = fn(); err != nil {
-			log.Printf("Retry attempt %d failed: %v. Retrying after %s...", i, err, currDelay)
+			log.DEBUG("Retry attempt ", i, " failed: ", err, ". Retrying after ", currDelay, "...")
 			time.Sleep(currDelay)
 			prevDelay, currDelay = currDelay, currDelay+prevDelay
 		} else {
@@ -164,13 +164,13 @@ func (m *ConnectionManager) retryWithFibonacciBackoff(attempts int, fn func() er
 }
 
 func (m *ConnectionManager) ActivateConnection(conn nm.Connection, device nm.Device) error {
-	log.Println("Activating connection...")
+	log.TRACE("Activating connection...")
 
 	// Activating an active connection via gonetworkmanager does not throw an error,
 	// so we do not need to deactivate it first.
 	activeConn, err := m.nm.ActivateConnection(conn, device, nil)
 	if err != nil {
-		log.Println("Failed to activate connection: ", err)
+		log.ERROR("Failed to activate connection: ", err)
 		return err
 	}
 
@@ -186,55 +186,55 @@ func (m *ConnectionManager) ActivateConnection(conn nm.Connection, device nm.Dev
 }
 
 func (m *ConnectionManager) isActivated(activeConn nm.ActiveConnection) bool {
-	log.Println("Checking if connection is activated...")
+	log.TRACE("Checking if connection is activated...")
 
 	state, err := activeConn.GetPropertyState()
 	if err != nil {
-		log.Println("Failed to get active connection state: ", err)
+		log.ERROR("Failed to get active connection state: ", err)
 		return false
 	}
 
 	// Considering Activated state as successful activation
 	if state == nm.NmActiveConnectionStateActivated {
-		log.Println("Active connection is in Activated state")
+		log.TRACE("Active connection is in Activated state")
 		return true
 	}
 
-	log.Println("Active connection is not in Activated state, current state: ", state.String())
+	log.TRACE("Active connection is not in Activated state, current state: ", state.String())
 	return false
 }
 
 func (m *ConnectionManager) DeleteConnection(conn nm.Connection) error {
-	log.Println("Deleting connection...")
+	log.TRACE("Deleting connection...")
 
 	if err := conn.Delete(); err != nil {
-		log.Println("Failed to delete connection: ", err)
+		log.ERROR("Failed to delete connection: ", err)
 		return err
 	}
 
-	log.Println("Connection deleted successfully")
+	log.TRACE("Connection deleted successfully")
 	return nil
 }
 
 func (m *ConnectionManager) DeactivateConnection(device nm.Device) error {
-	log.Println("Deactivating connection...")
+	log.TRACE("Deactivating connection...")
 
 	activeConn, err := device.GetPropertyActiveConnection()
 	if err != nil {
-		log.Println("Failed to get active connection: ", err)
+		log.ERROR("Failed to get active connection: ", err)
 		return err
 	}
 
 	if activeConn == nil {
-		log.Println("No active connection found for device, skipping deactivation")
+		log.TRACE("No active connection found for device, skipping deactivation")
 		return nil
 	}
 
 	if err := m.nm.DeactivateConnection(activeConn); err != nil {
-		log.Println("Failed to deactivate connection: ", err)
+		log.ERROR("Failed to deactivate connection: ", err)
 		return err
 	}
 
-	log.Println("Connection deactivated successfully")
+	log.TRACE("Connection deactivated successfully")
 	return nil
 }

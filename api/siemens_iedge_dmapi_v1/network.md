@@ -2,6 +2,9 @@
 
 - [Network.proto](#Network.proto)
     - [ConnectionSettings](#siemens.iedge.dmapi.network.v1.ConnectionSettings)
+    - [ConnectionStatus](#siemens.iedge.dmapi.network.v1.ConnectionStatus)
+    - [ConnectionStatus.CellularStatus](#siemens.iedge.dmapi.network.v1.ConnectionStatus.CellularStatus)
+    - [GetConnectionStatusRequest](#siemens.iedge.dmapi.network.v1.GetConnectionStatusRequest)
     - [Interface](#siemens.iedge.dmapi.network.v1.Interface)
     - [Interface.Dns](#siemens.iedge.dmapi.network.v1.Interface.Dns)
     - [Interface.GsmConf](#siemens.iedge.dmapi.network.v1.Interface.GsmConf)
@@ -47,6 +50,62 @@
 
 
 
+<a name="siemens.iedge.dmapi.network.v1.ConnectionStatus"></a>
+
+### ConnectionStatus
+Contains runtime connection status information for a network interface.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| UpdatedAt | [string](#string) |  | Common status fields across all interface types.
+
+RFC 3339 formatted timestamp, for example: "2006-01-02T15:04:05Z07:00" |
+| ConnectionState | [string](#string) |  | Current connection state. |
+| ConnectionFailedReason | [string](#string) |  | Failure reason when the connection is not established. |
+| Gsm | [ConnectionStatus.CellularStatus](#siemens.iedge.dmapi.network.v1.ConnectionStatus.CellularStatus) |  |  |
+
+
+
+
+
+
+<a name="siemens.iedge.dmapi.network.v1.ConnectionStatus.CellularStatus"></a>
+
+### ConnectionStatus.CellularStatus
+Contains cellular-specific runtime status.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| BearerConnected | [bool](#bool) |  | True if the cellular bearer is connected. |
+| AccessTechnology | [string](#string) |  | Radio access technology, for example: LTE. |
+| SignalQualityPercent | [uint32](#uint32) |  | Signal quality as a percentage in the range [0, 100]. |
+| OperatorName | [string](#string) |  | Network operator name. |
+| OperatorCode | [string](#string) |  | Network operator code. |
+| RegistrationState | [string](#string) |  | Cellular registration state. |
+| RoamingState | [string](#string) |  | Roaming state. |
+
+
+
+
+
+
+<a name="siemens.iedge.dmapi.network.v1.GetConnectionStatusRequest"></a>
+
+### GetConnectionStatusRequest
+Contains interface name, used for retrieving specified Network Interface settings
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| interfaceName | [string](#string) |  |  |
+
+
+
+
+
+
 <a name="siemens.iedge.dmapi.network.v1.Interface"></a>
 
 ### Interface
@@ -57,13 +116,13 @@ Interface type holds settings for a Network Interface.
 | ----- | ---- | ----- | ----------- |
 | GatewayInterface | [bool](#bool) |  | if true, route metric will be set to 1. Otherwise route metric is -1. Similarly, when the interface is requested,return value will be true if route metric is 1. |
 | MacAddress | [string](#string) |  | "20:87:56:b5:ed:e0" |
-| DHCP | [string](#string) |  | values can be 'enabled' or 'disabled'. for compatiblity reasons it is not boolean. |
+| DHCP | [string](#string) |  | values can be 'enabled' or 'disabled'. for compatibility reasons it is not boolean. |
 | Static | [Interface.StaticConf](#siemens.iedge.dmapi.network.v1.Interface.StaticConf) |  | Static field is StaticConf type instance. |
 | DNSConfig | [Interface.Dns](#siemens.iedge.dmapi.network.v1.Interface.Dns) |  | DNSConfig is dns type instance. |
 | L2Conf | [Interface.L2](#siemens.iedge.dmapi.network.v1.Interface.L2) |  |  |
 | InterfaceName | [string](#string) |  | ens2p |
 | Label | [string](#string) |  | x1 |
-| Routes | [Interface.Route](#siemens.iedge.dmapi.network.v1.Interface.Route) | repeated | a list of routes for the interface. |
+| Routes | [Interface.Route](#siemens.iedge.dmapi.network.v1.Interface.Route) | repeated | List of routes configured for the interface. |
 | InterfaceType | [Interface.InterfaceTypeEnum](#siemens.iedge.dmapi.network.v1.Interface.InterfaceTypeEnum) | optional |  |
 | GsmConfiguration | [Interface.GsmConf](#siemens.iedge.dmapi.network.v1.Interface.GsmConf) |  |  |
 
@@ -91,12 +150,12 @@ Type that contains Primary and Secondary DNS.
 <a name="siemens.iedge.dmapi.network.v1.Interface.GsmConf"></a>
 
 ### Interface.GsmConf
-
+Contains GSM connection parameters for the interface.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| Apn | [string](#string) |  | Required. Access Point Name, e.g.: "internet" |
+| Apn | [string](#string) |  | Required. Access Point Name, for example: "internet" |
 | Pin | [string](#string) |  | Optional. SIM card PIN |
 | Username | [string](#string) |  | Optional. APN Username for authentication |
 | Password | [string](#string) |  | Optional. APN Password for authentication |
@@ -194,7 +253,7 @@ Contains MAC address, used for retrieving specified Network Interface settings.
 <a name="siemens.iedge.dmapi.network.v1.NetworkInterfaceRequestWithLabel"></a>
 
 ### NetworkInterfaceRequestWithLabel
-Returns an Network Interface with
+Contains interface label, used for retrieving specified Network Interface settings.
 
 
 | Field | Type | Label | Description |
@@ -271,18 +330,19 @@ Contains multiple network interface settings. It can be used to apply or get the
 <a name="siemens.iedge.dmapi.network.v1.NetworkService"></a>
 
 ### NetworkService
-Network service ,uses a UNIX Domain Socket "/var/run/devicemodel/network.sock" for GRPC communication.
-protoc  generates both client and server instance for this Service.
+Network service uses a UNIX Domain Socket "/var/run/devicemodel/network.sock" for GRPC communication.
+protoc generates both client and server instance for this Service.
 GRPC Status codes : https://developers.google.com/maps-booking/reference/grpc-api/status_codes .
 
 | Method Name | Request Type | Response Type | Description |
 | ----------- | ------------ | ------------- | ------------|
-| GetAllInterfaces | [.google.protobuf.Empty](#google.protobuf.Empty) | [NetworkSettings](#siemens.iedge.dmapi.network.v1.NetworkSettings) | Returns the settings of all ethernet typed network interfaces |
+| GetAllInterfaces | [.google.protobuf.Empty](#google.protobuf.Empty) | [NetworkSettings](#siemens.iedge.dmapi.network.v1.NetworkSettings) | Returns the settings of all ethernet typed network interfaces. |
 | GetInterfaceWithMac | [NetworkInterfaceRequest](#siemens.iedge.dmapi.network.v1.NetworkInterfaceRequest) | [Interface](#siemens.iedge.dmapi.network.v1.Interface) | Returns the current setting for the interface, with given MAC address. |
 | GetInterfaceWithLabel | [NetworkInterfaceRequestWithLabel](#siemens.iedge.dmapi.network.v1.NetworkInterfaceRequestWithLabel) | [Interface](#siemens.iedge.dmapi.network.v1.Interface) | Returns the current setting for the interface, with given Label. |
-| ApplySettings | [NetworkSettings](#siemens.iedge.dmapi.network.v1.NetworkSettings) | [.google.protobuf.Empty](#google.protobuf.Empty) | Applies given configurations to Network Interfaces. |
-| CreateConnection | [ConnectionSettings](#siemens.iedge.dmapi.network.v1.ConnectionSettings) | [.google.protobuf.Empty](#google.protobuf.Empty) | Creates a new network connection with the specified connection settings. |
+| ApplySettings | [NetworkSettings](#siemens.iedge.dmapi.network.v1.NetworkSettings) | [.google.protobuf.Empty](#google.protobuf.Empty) | Applies the provided configurations to network interfaces. |
+| CreateConnection | [ConnectionSettings](#siemens.iedge.dmapi.network.v1.ConnectionSettings) | [.google.protobuf.Empty](#google.protobuf.Empty) | Creates a new network connection with the specified settings. |
 | RemoveConnection | [ConnectionSettings](#siemens.iedge.dmapi.network.v1.ConnectionSettings) | [.google.protobuf.Empty](#google.protobuf.Empty) | Removes an existing network connection based on the specified connection settings. |
+| GetInterfaceStatus | [GetConnectionStatusRequest](#siemens.iedge.dmapi.network.v1.GetConnectionStatusRequest) | [ConnectionStatus](#siemens.iedge.dmapi.network.v1.ConnectionStatus) | Returns the current connection status for the interface with the given interface name. |
 
  <!-- end services -->
 

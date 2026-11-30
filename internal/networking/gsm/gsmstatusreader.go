@@ -7,7 +7,7 @@
 package gsm
 
 import (
-	"log"
+	log "networkservice/pkg/logger"
 	"time"
 
 	v1 "networkservice/api/siemens_iedge_dmapi_v1"
@@ -60,20 +60,21 @@ func (r *GSMStatusReader) ReadStatus(device nm.Device) (*v1.ConnectionStatus, er
 
 	modem, err := r.getModemFromDevice(device)
 	if err != nil {
-		log.Println("Failed to get modem from device:", err)
 		if status.Code(err) == codes.NotFound {
+			log.DEBUG("No ModemManager modem found for device:", err)
 			st := status.Convert(err)
 			return &v1.ConnectionStatus{
 				ConnectionState:        common.ConnStateNoModem,
 				ConnectionFailedReason: st.Message(),
 			}, nil
 		}
+		log.ERROR("Failed to get modem from device:", err)
 		return nil, err
 	}
 
 	cs, err := r.buildInterfaceStatus(modem)
 	if err != nil {
-		log.Println("Failed to build interface status:", err)
+		log.ERROR("Failed to build interface status:", err)
 		return nil, status.Errorf(codes.Unavailable, "Interface Status Unavailable: %v", err)
 	}
 	return cs, nil
@@ -85,13 +86,13 @@ func (r *GSMStatusReader) getModemFromDevice(device nm.Device) (modemManager.Mod
 
 	udi, err := device.GetPropertyUdi()
 	if err != nil {
-		log.Printf("GSMStatusReader: GetPropertyUdi failed for device: %v", err)
+		log.ERROR("GSMStatusReader: GetPropertyUdi failed for device: ", err)
 		return nil, status.Errorf(codes.Unavailable, "Failed to get UDI for device: %v", err)
 	}
 
 	modems, err := r.mm.GetModems()
 	if err != nil {
-		log.Println("Failed to get modems from ModemManager:", err)
+		log.ERROR("Failed to get modems from ModemManager:", err)
 		return nil, status.Errorf(codes.Unavailable, "Failed to get modems: %v", err)
 	}
 
@@ -114,7 +115,7 @@ func (r *GSMStatusReader) buildInterfaceStatus(modem modemManager.Modem) (*v1.Co
 	modemState, err := modem.GetState()
 	if err != nil {
 		modemState = modemManager.MmModemStateUnknown
-		log.Printf("Failed to get modem state for modem %v: %v", modem, err)
+		log.DEBUG("Failed to get modem state for modem: ", err)
 	}
 
 	accessTechs, err := modem.GetAccessTechnologies()
@@ -122,39 +123,26 @@ func (r *GSMStatusReader) buildInterfaceStatus(modem modemManager.Modem) (*v1.Co
 		accessTechs = []modemManager.MMModemAccessTechnology{
 			modemManager.MmModemAccessTechnologyUnknown,
 		}
-		log.Printf("Failed to get access technologies for modem %v: %v", modem, err)
+		log.DEBUG("Failed to get access technologies for modem: ", err)
 	}
 
 	signalQuality, _, err := modem.GetSignalQuality()
 	if err != nil {
-		log.Printf("Failed to get signal quality for modem %v: %v", modem, err)
+		log.DEBUG("Failed to get signal quality for modem: ", err)
 	}
 
 	failedReason, err := modem.GetStateFailedReason()
 	if err != nil {
-		log.Printf("Failed to get state failed reason for modem %v: %v", modem, err)
+		log.DEBUG("Failed to get state failed reason for modem: ", err)
 	}
 
 	carrierInfo, err := getCarrierInfo(modem)
 	if err != nil {
-		log.Printf("Failed to get carrier info for modem %v: %v", modem, err)
+		log.DEBUG("Failed to get carrier info for modem: ", err)
 		return nil, err
 	}
 
-	var bearerConn bool
-	if bearers, err := modem.GetBearers(); err == nil {
-		for _, b := range bearers {
-			connected, err := b.GetConnected()
-			if err != nil || !connected {
-				log.Printf("Bearer %v is not connected or failed to get connection status: %v", b, err)
-				continue
-			}
-			bearerConn = true
-			break
-		}
-	} else {
-		log.Printf("Failed to get bearers for modem %v: %v", modem, err)
-	}
+	bearerConn := hasConnectedBearer(modem)
 	now := time.Now().UTC()
 	timeString := now.Format(timeFormat)
 	conStatus := &v1.ConnectionStatus{
@@ -177,6 +165,28 @@ func (r *GSMStatusReader) buildInterfaceStatus(modem modemManager.Modem) (*v1.Co
 	return conStatus, nil
 }
 
+func hasConnectedBearer(modem modemManager.Modem) bool {
+	var bearerConn bool
+	if bearers, err := modem.GetBearers(); err == nil {
+		for _, b := range bearers {
+			connected, err := b.GetConnected()
+			if err != nil {
+				log.WARN("failed to get connection status: ", err)
+				continue
+			}
+			if !connected {
+				log.DEBUG("Bearer is not connected")
+				continue
+			}
+			bearerConn = true
+			break
+		}
+	} else {
+		log.DEBUG("Failed to get bearers for modem: ", err)
+	}
+	return bearerConn
+}
+
 /*
 	----- Private functions -----
 */
@@ -195,12 +205,12 @@ func getCarrierInfo(modem modemManager.Modem) (*v1.ConnectionStatus_CellularStat
 
 	m3gpp, err := newModem3gpp(modem.GetObjectPath())
 	if err != nil {
-		log.Printf("Failed to create 3GPP modem interface: %v", err)
+		log.DEBUG("Modem does not provide a 3GPP interface: ", err)
 		// Not an error if modem doesn't support 3GPP; return empty carrier info
 		return carrierInfo, nil
 	}
 	if m3gpp == nil {
-		log.Printf("Modem 3GPP interface is nil for modem: %v", modem)
+		log.DEBUG("Modem 3GPP interface is nil")
 		// Not an error; return empty carrier info
 		return carrierInfo, nil
 	}

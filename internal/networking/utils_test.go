@@ -7,7 +7,6 @@
 package networking
 
 import (
-	"bytes"
 	"errors"
 	"log"
 	"net"
@@ -676,16 +675,11 @@ func Test_ConvertToProto_RawRouteDataCastFails(t *testing.T) {
 		return getMockInterfaceStaticConf()
 	})
 
-	var logOutput bytes.Buffer
-	log.SetOutput(&logOutput)
-	defer log.SetOutput(os.Stderr)
-
 	result := convertToProto(connection, mockIPV4Config, mac)
 
 	assert.Equal(t, common.Enabled, result.DHCP, "DHCP should be enabled")
 	assert.Equal(t, "F7:2B:A1:D5:97:4E", result.MacAddress)
 	assert.Nil(t, result.Routes, "Routes should be nil when rawRouteData cast fails")
-	assert.Contains(t, logOutput.String(), "failed to cast routes", "Should log cast failure")
 }
 
 // func Test_DBusToProto_GSMDevice_ReturnsGsmConfigWithoutMacAndL2(t *testing.T) {
@@ -924,7 +918,6 @@ func Test_ReadMapFromFile_ReturnsCorrectMap(t *testing.T) {
 
 func Test_GetInterfaceForLabel_ReturnsErrorWhenReadMapFromFileFail(t *testing.T) {
 	label := "LABEL1"
-	expectedLogContents := "error from readMapFromFile"
 
 	patches := gomonkey.NewPatches()
 	defer patches.Reset()
@@ -933,14 +926,8 @@ func Test_GetInterfaceForLabel_ReturnsErrorWhenReadMapFromFileFail(t *testing.T)
 		return nil, errors.New("error from readMapFromFile")
 	})
 
-	var logOutput bytes.Buffer
-	log.SetOutput(&logOutput)
-	defer log.SetOutput(os.Stderr)
-
-	_ = getInterfaceForLabel(label)
-	logContents := logOutput.String()
-
-	assert.Contains(t, logContents, expectedLogContents, "Log contents do not match")
+	interfaceName := getInterfaceForLabel(label)
+	assert.Empty(t, interfaceName, "Expected interface name to be nil when readMapFromFile fails")
 }
 
 func Test_GetInterfaceForLabel_ReturnsCorrectInterface(t *testing.T) {
@@ -1112,7 +1099,7 @@ func Test_deactivateAndActivateConnection_GetPropertyActiveConnectionError(t *te
 	defer patches.Reset()
 
 	patches.ApplyMethodReturn(ethernetDevice, "GetPropertyActiveConnection", nil, errors.New("error from GetPropertyActiveConnection"))
-
+	ethernetDevice.On("GetPath").Return(dbus.ObjectPath("mockEno0Path"))
 	err := deactivateAndActivateConnection(ethernetDevice, connection, networkConfigurator)
 	assert.Error(t, err, "Expected error from GetPropertyActiveConnection")
 }
@@ -1126,6 +1113,7 @@ func Test_deactivateAndActivateConnection_GetPropertyActiveConnectionWhenReturnN
 
 	patches.ApplyMethodReturn(ethernetDevice, "GetPropertyActiveConnection", nil, nil)
 	ethernetDevice.On("GetPropertyHwAddress").Return("F7:2B:A1:D5:97:4E", nil)
+	ethernetDevice.On("GetPath").Return(dbus.ObjectPath("mockEno0Path"))
 
 	err := deactivateAndActivateConnection(ethernetDevice, connection, networkConfigurator)
 	assert.Nil(t, err, "Expected no error when the active connection is nil")
@@ -1141,7 +1129,7 @@ func Test_deactivateAndActivateConnection_DeactivateConnectionError(t *testing.T
 
 	patches.ApplyMethodReturn(ethernetDevice, "GetPropertyActiveConnection", &mockgnm.MockActiveConnection{}, nil)
 	patches.ApplyMethodReturn(networkConfigurator.gnm, "DeactivateConnection", errors.New("error from DeactivateConnection"))
-
+	ethernetDevice.On("GetPath").Return(dbus.ObjectPath("mockEno0Path"))
 	err := deactivateAndActivateConnection(ethernetDevice, connection, networkConfigurator)
 	assert.Error(t, err, "Expected error from DeactivateConnection")
 }
@@ -1157,7 +1145,7 @@ func Test_deactivateAndActivateConnection_ActivateConnectionError(t *testing.T) 
 	patches.ApplyMethodReturn(ethernetDevice, "GetPropertyActiveConnection", &mockgnm.MockActiveConnection{}, nil)
 	patches.ApplyMethodReturn(networkConfigurator.gnm, "DeactivateConnection", nil)
 	patches.ApplyMethodReturn(networkConfigurator.gnm, "ActivateConnection", nil, errors.New("error from ActivateConnection"))
-
+	ethernetDevice.On("GetPath").Return(dbus.ObjectPath("mockEno0Path"))
 	err := deactivateAndActivateConnection(ethernetDevice, connection, networkConfigurator)
 	assert.Error(t, err, "Expected error from ActivateConnection")
 }
@@ -1174,6 +1162,7 @@ func Test_deactivateAndActivateConnection_Success(t *testing.T) {
 	patches.ApplyMethodReturn(networkConfigurator.gnm, "DeactivateConnection", nil)
 	patches.ApplyMethodReturn(networkConfigurator.gnm, "ActivateConnection", nil, nil)
 
+	ethernetDevice.On("GetPath").Return(dbus.ObjectPath("mockEno0Path"))
 	err := deactivateAndActivateConnection(ethernetDevice, connection, networkConfigurator)
 	assert.NoError(t, err, "Expected no error when the connection is switched successfully")
 }
@@ -1184,13 +1173,14 @@ func Test_checkAndUpdateGatewayInterfaceForConnection_GetSettingsError(t *testin
 	ethernetDevice := &mockgnm.MockDeviceWired{}
 	gnm := &mockgnm.MockNetworkManager{}
 	networkConfigurator := NetworkConfigurator{gnm: gnm}
-	patches := gomonkey.NewPatches()
-	defer patches.Reset()
-
-	patches.ApplyMethodReturn(connection, "GetSettings", nil, errors.New("error from GetSettings"))
+	settingsErr := errors.New("error from GetSettings")
+	connection.On("GetPath").Return(dbus.ObjectPath("mockConnectionPath")).Once()
+	connection.On("GetSettings").Return(nil, settingsErr).Once()
 
 	err := checkAndUpdateGatewayInterfaceForConnection(connection, protoData, ethernetDevice, networkConfigurator)
-	assert.Error(t, err, "Expected error from GetSettings")
+	assert.ErrorIs(t, err, settingsErr)
+	assert.EqualError(t, err, "failed to get settings for connection: error from GetSettings")
+	connection.AssertExpectations(t)
 }
 
 func Test_checkAndUpdateGatewayInterfaceForConnection_SetMacAddressInSettingsError(t *testing.T) {
@@ -1203,8 +1193,9 @@ func Test_checkAndUpdateGatewayInterfaceForConnection_SetMacAddressInSettingsErr
 	defer patches.Reset()
 
 	patches.ApplyMethodReturn(connection, "GetSettings", nm.ConnectionSettings{common.EthernetType: map[string]interface{}{common.MACAddressKey: nil}}, nil)
+	patches.ApplyMethodReturn(connection, "GetPath", dbus.ObjectPath("mockConnectionPath"))
 	patches.ApplyFuncReturn(setMacAddressInSettings, errors.New("error from setMacAddressInSettings"))
-
+	ethernetDevice.On("GetPath").Return(dbus.ObjectPath("mockEno0Path"))
 	err := checkAndUpdateGatewayInterfaceForConnection(connection, protoData, ethernetDevice, networkConfigurator)
 	assert.Error(t, err, "Expected error from setMacAddressInSettings")
 }
@@ -1222,6 +1213,7 @@ func Test_checkAndUpdateGatewayInterfaceForConnection_changePriorityOfGatewayInt
 	patches.ApplyFuncReturn(willGatewayInterfaceBeUpdated, true)
 	patches.ApplyFuncReturn(changePriorityOfGatewayInterface, errors.New("error from changePriorityOfGatewayInterface"))
 
+	ethernetDevice.On("GetPath").Return(dbus.ObjectPath("mockEno0Path"))
 	err := checkAndUpdateGatewayInterfaceForConnection(connection, protoData, ethernetDevice, networkConfigurator)
 	assert.Error(t, err, "Expected error from changePriorityOfGatewayInterface")
 }
@@ -1236,6 +1228,7 @@ func Test_checkAndUpdateGatewayInterfaceForConnection_deactivateAndActivateConne
 	defer patches.Reset()
 
 	patches.ApplyMethodReturn(connection, "GetSettings", nm.ConnectionSettings{common.EthernetType: map[string]interface{}{common.MACAddressKey: []byte{0x00, 0x0A, 0x95, 0x9D, 0x68, 0x16}}}, nil)
+	ethernetDevice.On("GetPath").Return(dbus.ObjectPath("mockEno0Path"))
 	patches.ApplyFuncReturn(willGatewayInterfaceBeUpdated, true)
 	patches.ApplyFuncReturn(changePriorityOfGatewayInterface, nil)
 	patches.ApplyFuncReturn(deactivateAndActivateConnection, errors.New("error from deactivateAndActivateConnection"))
@@ -1506,6 +1499,136 @@ func Test_isInterfaceConfigured(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			result := isInterfaceConfigured(tc.iface)
 			assert.Equal(t, tc.expected, result)
+		})
+	}
+}
+
+func Test_isDHCPProvidedDNS(t *testing.T) {
+	provided := []string{"10.0.0.53", "10.0.0.54"}
+
+	tests := []struct {
+		name     string
+		dns      *v1.Interface_Dns
+		provided []string
+		expected bool
+	}{
+		{"nil dns", nil, provided, false},
+		{"empty primary", &v1.Interface_Dns{}, provided, false},
+		{"same as dhcp", &v1.Interface_Dns{PrimaryDNS: "10.0.0.53", SecondaryDNS: "10.0.0.54"}, provided, true},
+		{"only primary, dhcp gives one", &v1.Interface_Dns{PrimaryDNS: "10.0.0.53"}, []string{"10.0.0.53"}, true},
+		{"different primary", &v1.Interface_Dns{PrimaryDNS: "8.8.8.8", SecondaryDNS: "10.0.0.54"}, provided, false},
+		{"secondary missing", &v1.Interface_Dns{PrimaryDNS: "10.0.0.53"}, provided, false},
+		{"no dhcp dns", &v1.Interface_Dns{PrimaryDNS: "10.0.0.53"}, nil, false},
+		{"surrounding spaces", &v1.Interface_Dns{PrimaryDNS: " 10.0.0.53 ", SecondaryDNS: "10.0.0.54"}, provided, true},
+		{"ipv4-mapped ipv6", &v1.Interface_Dns{PrimaryDNS: "::ffff:10.0.0.53", SecondaryDNS: "10.0.0.54"}, provided, true},
+		{"invalid address", &v1.Interface_Dns{PrimaryDNS: "10.0.0.053", SecondaryDNS: "10.0.0.54"}, provided, false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, isDHCPProvidedDNS(tc.dns, tc.provided))
+		})
+	}
+}
+
+// Regression test: an empty DNS on a DHCP port must not disable the automatic DNS.
+func Test_PutDNSConfig_DHCPWithoutPrimaryDNSKeepsAutoDNS(t *testing.T) {
+	tests := []struct {
+		name string
+		dns  *v1.Interface_Dns
+	}{
+		{"nil dns", nil},
+		{"empty dns", &v1.Interface_Dns{}},
+		{"secondary only", &v1.Interface_Dns{SecondaryDNS: "8.8.4.4"}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			connection := initializeConnectionSettings()
+
+			putDNSConfig(&v1.Interface{DHCP: common.Enabled, DNSConfig: tc.dns}, connection)
+
+			assert.NotContains(t, connection[common.IPV4Key], common.DNSIgnoreAutoKey)
+			assert.NotContains(t, connection[common.IPV4Key], common.DNSKey)
+		})
+	}
+}
+
+func Test_PutDNSConfig_StaticWithDNSDoesNotSetIgnoreAutoDNS(t *testing.T) {
+	connection := initializeConnectionSettings()
+
+	putDNSConfig(&v1.Interface{DHCP: common.Disabled, DNSConfig: &v1.Interface_Dns{PrimaryDNS: "8.8.8.8"}}, connection)
+
+	assert.Equal(t, []uint32{common.IPToUInt32LI("8.8.8.8")}, connection[common.IPV4Key][common.DNSKey])
+	assert.NotContains(t, connection[common.IPV4Key], common.DNSIgnoreAutoKey)
+}
+
+func Test_dhcpProvidedDNS(t *testing.T) {
+	tests := []struct {
+		name     string
+		setup    func(device *mockgnm.MockDeviceWired)
+		expected []string
+	}{
+		{
+			name: "no lease",
+			setup: func(device *mockgnm.MockDeviceWired) {
+				device.On("GetPropertyDHCP4Config").Return(nil, nil)
+			},
+		},
+		{
+			name: "config error",
+			setup: func(device *mockgnm.MockDeviceWired) {
+				device.On("GetPropertyDHCP4Config").Return(nil, errors.New("dbus error"))
+			},
+		},
+		{
+			name: "options error",
+			setup: func(device *mockgnm.MockDeviceWired) {
+				config := &mockgnm.MockDHCP4Config{}
+				config.On("GetPropertyOptions").Return(nil, errors.New("dbus error"))
+				device.On("GetPropertyDHCP4Config").Return(config, nil)
+			},
+		},
+		{
+			name: "missing key",
+			setup: func(device *mockgnm.MockDeviceWired) {
+				config := &mockgnm.MockDHCP4Config{}
+				config.On("GetPropertyOptions").Return(nm.DHCP4Options{"ip_address": "10.0.0.2"}, nil)
+				device.On("GetPropertyDHCP4Config").Return(config, nil)
+			},
+		},
+		{
+			name: "one server",
+			setup: func(device *mockgnm.MockDeviceWired) {
+				config := &mockgnm.MockDHCP4Config{}
+				config.On("GetPropertyOptions").Return(nm.DHCP4Options{"domain_name_servers": "10.0.0.53"}, nil)
+				device.On("GetPropertyDHCP4Config").Return(config, nil)
+			},
+			expected: []string{"10.0.0.53"},
+		},
+		{
+			name: "two servers",
+			setup: func(device *mockgnm.MockDeviceWired) {
+				config := &mockgnm.MockDHCP4Config{}
+				config.On("GetPropertyOptions").Return(nm.DHCP4Options{"domain_name_servers": "10.0.0.53 10.0.0.54"}, nil)
+				device.On("GetPropertyDHCP4Config").Return(config, nil)
+			},
+			expected: []string{"10.0.0.53", "10.0.0.54"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			device := &mockgnm.MockDeviceWired{}
+			tc.setup(device)
+
+			result := dhcpProvidedDNS(device)
+
+			if tc.expected == nil {
+				assert.Empty(t, result)
+			} else {
+				assert.Equal(t, tc.expected, result)
+			}
 		})
 	}
 }

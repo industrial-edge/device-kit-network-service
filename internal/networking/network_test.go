@@ -958,6 +958,65 @@ func TestPrepareSettings_GetPropertyInterfaceError(t *testing.T) {
 	assert.Nil(t, settings, "Expected settings to be nil when GetPropertyInterface fails")
 }
 
+func newDHCPDevice(servers string) *mockgnm.MockDeviceWired {
+	config := &mockgnm.MockDHCP4Config{}
+	config.On("GetPropertyOptions").Return(nm.DHCP4Options{"domain_name_servers": servers}, nil)
+
+	device := &mockgnm.MockDeviceWired{}
+	device.On("GetPropertyInterface").Return("eth0", nil)
+	device.On("GetPropertyDHCP4Config").Return(config, nil)
+	return device
+}
+
+func TestPrepareSettings_DNSMatchingDHCPStaysAutomatic(t *testing.T) {
+	nc := &NetworkConfigurator{}
+	protoData := &v1.Interface{
+		MacAddress: "08:00:27:4E:70:C0",
+		DHCP:       common.Enabled,
+		DNSConfig:  &v1.Interface_Dns{PrimaryDNS: "10.0.0.53"},
+	}
+
+	settings, err := nc.prepareSettings(protoData, newDHCPDevice("10.0.0.53"))
+
+	assert.NoError(t, err)
+	assert.NotContains(t, settings[common.IPV4Key], common.DNSKey)
+	assert.NotContains(t, settings[common.IPV4Key], common.DNSIgnoreAutoKey)
+	assert.Equal(t, "10.0.0.53", protoData.GetDNSConfig().GetPrimaryDNS(), "input must not be modified")
+}
+
+func TestPrepareSettings_DNSDifferentFromDHCPIsSavedAsManual(t *testing.T) {
+	nc := &NetworkConfigurator{}
+	protoData := &v1.Interface{
+		MacAddress: "08:00:27:4E:70:C0",
+		DHCP:       common.Enabled,
+		DNSConfig:  &v1.Interface_Dns{PrimaryDNS: "8.8.8.8"},
+	}
+
+	settings, err := nc.prepareSettings(protoData, newDHCPDevice("10.0.0.53"))
+
+	assert.NoError(t, err)
+	assert.Equal(t, []uint32{common.IPToUInt32LI("8.8.8.8")}, settings[common.IPV4Key][common.DNSKey])
+	assert.Equal(t, common.Yes, settings[common.IPV4Key][common.DNSIgnoreAutoKey])
+}
+
+func TestPrepareSettings_DHCPOffSkipsDHCPLookup(t *testing.T) {
+	nc := &NetworkConfigurator{}
+	protoData := &v1.Interface{
+		MacAddress: "08:00:27:4E:70:C0",
+		DHCP:       common.Disabled,
+		Static:     &v1.Interface_StaticConf{IPv4: "10.0.0.150", NetMask: "255.255.255.0"},
+		DNSConfig:  &v1.Interface_Dns{PrimaryDNS: "10.0.0.53"},
+	}
+	device := &mockgnm.MockDeviceWired{}
+	device.On("GetPropertyInterface").Return("eth0", nil)
+
+	settings, err := nc.prepareSettings(protoData, device)
+
+	assert.NoError(t, err)
+	device.AssertNotCalled(t, "GetPropertyDHCP4Config")
+	assert.Equal(t, []uint32{common.IPToUInt32LI("10.0.0.53")}, settings[common.IPV4Key][common.DNSKey])
+}
+
 func Test_SetMACAddressInBackup_SetsMACAddress(t *testing.T) {
 	// Create a mock DeviceWired
 	mockDeviceWired := &mockgnm.MockDeviceWired{}
@@ -2834,7 +2893,7 @@ func Test_GetInterfaceStatus_OfCellularWithDeviceNotSupportedError(t *testing.T)
 	result, err := nc.GetInterfaceStatus(testInterFaceName)
 
 	// Assertions
-	assert.EqualError(t, err, "rpc error: code = InvalidArgument desc = device type is not supported for interface gsm1", "GetInterfaceStatus should return the correct error message")
+	assert.EqualError(t, err, "rpc error: code = InvalidArgument desc = device type is not supported for interface: gsm1", "GetInterfaceStatus should return the correct error message")
 	assert.Nil(t, result, "GetInterfaceStatus should return a nil result")
 }
 func Test_GetInterfaceStatus_Without_iface(t *testing.T) {

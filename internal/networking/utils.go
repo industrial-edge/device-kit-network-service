@@ -10,11 +10,12 @@ import (
 	"container/list"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net"
 	v1 "networkservice/api/siemens_iedge_dmapi_v1"
 	"networkservice/internal/networking/common"
+	log "networkservice/pkg/logger"
 	"os"
+	"reflect"
 	"strings"
 	"time"
 
@@ -113,7 +114,7 @@ func parseRoute(routeEntry map[string]any) *v1.Interface_Route {
 		}
 		s, ok := val.(string)
 		if !ok {
-			log.Printf("Failed to cast %s to string: %v", key, val)
+			log.WARN("Failed to cast ", key, " to string: ", val)
 			return ""
 		}
 		return s
@@ -125,7 +126,7 @@ func parseRoute(routeEntry map[string]any) *v1.Interface_Route {
 		}
 		u, ok := val.(uint32)
 		if !ok {
-			log.Printf("Failed to cast %s to uint32: %v", key, val)
+			log.WARN("Failed to cast ", key, " to uint32: ", val)
 			return 0
 		}
 		return u
@@ -150,17 +151,17 @@ func listConnections(device nm.Device) []nm.Connection {
 
 	interfaceName, err := device.GetPropertyInterface()
 	if err != nil {
-		log.Printf("Error getting interface interfaceName: %v", err)
+		log.ERROR("Error getting interface interfaceName: ", err)
 	}
 
 	availableConnectionsForDevice, err := device.GetPropertyAvailableConnections()
 	if err != nil {
-		log.Printf("Error getting available connections: %v", err)
+		log.ERROR("Error getting available connections: ", err)
 	}
 
 	activeConnection, err := device.GetPropertyActiveConnection()
 	if err != nil {
-		log.Printf("Error getting active connection: %v", err)
+		log.ERROR("Error getting active connection: ", err)
 	}
 
 	var activeConnectionUUID, activeConnectionId string
@@ -179,12 +180,12 @@ func listConnections(device nm.Device) []nm.Connection {
 func getActiveConnectionDetails(activeConnection nm.ActiveConnection) (string, string) {
 	activeConnectionUUID, err := activeConnection.GetPropertyUUID()
 	if err != nil {
-		log.Printf("Error getting UUID: %v", err)
+		log.ERROR("Error getting UUID: ", err)
 	}
 
 	activeConnectionId, err := activeConnection.GetPropertyID()
 	if err != nil {
-		log.Printf("Error getting ID: %v", err)
+		log.ERROR("Error getting ID: ", err)
 	}
 
 	return activeConnectionUUID, activeConnectionId
@@ -227,11 +228,11 @@ func DBusToProto(device nm.Device) (retVal *v1.Interface) {
 		var err error
 		wired, errWired := toDeviceWired(device.GetPath())
 		if errWired != nil {
-			log.Printf("Error creating wired: %v", errWired)
+			log.ERROR("Error creating wired: ", errWired)
 		}
 		mac, err = wired.GetPropertyHwAddress()
 		if err != nil {
-			log.Printf("Error getting hardware address: %v", err)
+			log.ERROR("Error getting hardware address: ", err)
 		}
 		connectionType = v1.Interface_ETHERNET
 	}
@@ -242,19 +243,19 @@ func DBusToProto(device nm.Device) (retVal *v1.Interface) {
 	conn, err := device.GetPropertyActiveConnection()
 	allConnections = listConnections(device)
 	if err == nil && conn != nil {
-		log.Printf("Found active connection for device: %s", deviceName)
+		log.TRACE("Found active connection for device: ", deviceName)
 		ipv4, _ := conn.GetPropertyIP4Config()
 		props, _ := conn.GetPropertyConnection()
 		values, _ = props.GetSettings()
 		retVal = convertToProto(values, ipv4, mac)
 
 	} else if len(allConnections) > 0 {
-		log.Printf("Found %d active connections for device: %s", len(allConnections), deviceName)
+		log.TRACE("Found ", len(allConnections), " active connections for device: ", deviceName)
 		values, _ = allConnections[0].GetSettings()
 		retVal = convertToProto(values, nil, mac)
 
 	} else {
-		log.Printf("No active connections for device: %s", deviceName)
+		log.TRACE("No active connections for device: ", deviceName)
 		retVal = &v1.Interface{
 			MacAddress:    mac,
 			InterfaceName: deviceName,
@@ -347,7 +348,7 @@ func convertToProto(connection nm.ConnectionSettings, ipv4Config nm.IP4Config, m
 			if routeData, ok := rawRouteData.([]map[string]any); ok {
 				retVal.Routes = parseRoutes(routeData)
 			} else {
-				log.Println("failed to cast routes:", mac)
+				log.ERROR("failed to cast routes: ", mac)
 			}
 		}
 	}
@@ -425,24 +426,27 @@ func setGatewayInterfaceForDeviceConnections(ethernetDevice nm.DeviceWired, prot
 func deactivateAndActivateConnection(ethernetDevice nm.DeviceWired, connection nm.Connection, networkConfigurator NetworkConfigurator) error {
 	activeConnection, err := ethernetDevice.GetPropertyActiveConnection()
 	if err != nil {
+		log.ERROR("Failed to get active connection for device ", ethernetDevice.GetPath(), ": ", err)
 		return fmt.Errorf("failed to get active connection: %w", err)
 	}
 
 	if activeConnection == nil {
 		ethernetDeviceMacAddress, _ := ethernetDevice.GetPropertyHwAddress()
-		log.Printf("No active connection found for device: %v", ethernetDeviceMacAddress)
+		log.TRACE("No active connection found for device: ", ethernetDeviceMacAddress)
 		return nil
 	}
 
 	if err = networkConfigurator.gnm.DeactivateConnection(activeConnection); err != nil {
+		log.ERROR("Failed to deactivate connection for device ", ethernetDevice.GetPath(), ": ", err)
 		return fmt.Errorf("failed to deactivate connection: %w", err)
 	}
 
 	if _, err = networkConfigurator.gnm.ActivateConnection(connection, ethernetDevice, nil); err != nil {
+		log.ERROR("Failed to activate connection for device ", ethernetDevice.GetPath(), ": ", err)
 		return fmt.Errorf("failed to activate connection: %w", err)
 	}
 
-	log.Println("Connection successfully reactivated")
+	log.TRACE("Connection successfully reactivated")
 	return nil
 }
 
@@ -452,11 +456,13 @@ func checkAndUpdateGatewayInterfaceForConnection(connection nm.Connection, proto
 	networkConfigurator NetworkConfigurator) error {
 	settings, err := connection.GetSettings()
 	if err != nil {
+		log.ERROR("Failed to get settings for connection ", connection.GetPath(), ": ", err)
 		return fmt.Errorf("failed to get settings for connection: %w", err)
 	}
 
 	if settings[common.EthernetType][common.MACAddressKey] == nil {
 		if err := setMacAddressInSettings(settings, ethernetDevice); err != nil {
+			log.ERROR("Failed to set MAC address in settings for connection ", connection.GetPath(), ": ", err)
 			return err
 		}
 	}
@@ -520,10 +526,11 @@ func changePriorityOfGatewayInterface(settings nm.ConnectionSettings, connection
 
 	err := connection.Update(settings)
 	if err != nil {
+		log.ERROR("Failed to update connection with ID: ", settings[common.ConnectionKey][common.IDKey], ", error: ", err)
 		return fmt.Errorf("failed to update connection: %w", err)
 	}
 
-	log.Printf("Connection ID: %v has been updated with Route Metric value: %v", settings[common.ConnectionKey][common.IDKey],
+	log.DEBUG("Connection ID: ", settings[common.ConnectionKey][common.IDKey], " has been updated with Route Metric value: ",
 		settings[common.IPV4Key][common.RouteMetricKey])
 
 	return nil
@@ -563,22 +570,81 @@ func putStaticIP(protoData *v1.Interface, connection nm.ConnectionSettings) {
 
 // putDNSConfig puts the DNS configuration.
 func putDNSConfig(protoData *v1.Interface, connection nm.ConnectionSettings) {
-	if protoData.DNSConfig != nil {
-		var dns1, dns2 uint32
-		if len(protoData.DNSConfig.PrimaryDNS) > 0 {
-			dns1 = common.IPToUInt32LI(protoData.DNSConfig.PrimaryDNS)
-			connection[common.IPV4Key][common.DNSKey] = []uint32{dns1}
-
-			if len(protoData.DNSConfig.SecondaryDNS) > 0 {
-				dns2 = common.IPToUInt32LI(protoData.DNSConfig.SecondaryDNS)
-				connection[common.IPV4Key][common.DNSKey] = []uint32{dns1, dns2}
-			}
+	dns := protoData.GetDNSConfig()
+	if dns.GetPrimaryDNS() == "" {
+		if dns.GetSecondaryDNS() != "" {
+			log.WARN("Secondary DNS without primary DNS is ignored for ", protoData.GetMacAddress())
 		}
+		return
+	}
 
-		if protoData.DHCP == common.Enabled {
-			connection[common.IPV4Key][common.DNSIgnoreAutoKey] = common.Yes
+	primaryDNS := common.IPToUInt32LI(dns.GetPrimaryDNS())
+	connection[common.IPV4Key][common.DNSKey] = []uint32{primaryDNS}
+	if dns.GetSecondaryDNS() != "" {
+		secondaryDNS := common.IPToUInt32LI(dns.GetSecondaryDNS())
+		connection[common.IPV4Key][common.DNSKey] = []uint32{primaryDNS, secondaryDNS}
+	}
+
+	if protoData.DHCP == common.Enabled {
+		connection[common.IPV4Key][common.DNSIgnoreAutoKey] = common.Yes
+	}
+}
+
+// dhcpProvidedDNS returns the DNS servers offered by the DHCP server for the device.
+func dhcpProvidedDNS(device nm.Device) []string {
+	cfg, err := device.GetPropertyDHCP4Config()
+	if err != nil {
+		log.ERROR("Failed to get DHCP4 config: ", err)
+		return nil
+	}
+	if cfg == nil {
+		return nil
+	}
+	options, err := cfg.GetPropertyOptions()
+	if err != nil {
+		log.ERROR("Failed to get DHCP4 options: ", err)
+		return nil
+	}
+	value, found := options[common.DHCPDomainNameServersKey]
+	if !found {
+		log.WARN("DHCP4 option is missing: ", common.DHCPDomainNameServersKey)
+		return nil
+	}
+	servers, ok := value.(string)
+	if !ok {
+		log.ERROR("Unexpected DHCP4 option type for ", common.DHCPDomainNameServersKey, ": ", reflect.TypeOf(value))
+		return nil
+	}
+	return strings.Fields(servers)
+}
+
+// isDHCPProvidedDNS reports whether the submitted DNS is exactly the one offered by DHCP,
+// i.e. the UI only sent back the value it displayed.
+func isDHCPProvidedDNS(dnsConfig *v1.Interface_Dns, dhcpServers []string) bool {
+	primaryDNS := dnsConfig.GetPrimaryDNS()
+	if primaryDNS == "" {
+		return false
+	}
+	submittedServers := []string{primaryDNS, dnsConfig.GetSecondaryDNS()}
+	for dnsIndex, submittedDNS := range submittedServers {
+		dhcpDNS := ""
+		if dnsIndex < len(dhcpServers) {
+			dhcpDNS = dhcpServers[dnsIndex]
+		}
+		if !sameIP(submittedDNS, dhcpDNS) {
+			return false
 		}
 	}
+	return true
+}
+
+// sameIP reports whether a and b are the same IP address; two empty values also match.
+func sameIP(a, b string) bool {
+	if a == "" || b == "" {
+		return a == b
+	}
+	ipA, ipB := net.ParseIP(strings.TrimSpace(a)), net.ParseIP(strings.TrimSpace(b))
+	return ipA != nil && ipA.Equal(ipB)
 }
 
 // putExtraRoutes puts additional IPv4 routes into the connection settings.
@@ -668,7 +734,7 @@ func setConnectionDetails(connection nm.ConnectionSettings, protoData *v1.Interf
 func putMACAddress(protoData *v1.Interface, connection nm.ConnectionSettings) {
 	uintMac, err := net.ParseMAC(protoData.MacAddress)
 	if err != nil {
-		log.Printf("Error parsing MAC address: %v", err)
+		log.ERROR("Error parsing MAC address: ", err)
 	}
 	connection[common.EthernetType][common.MACAddressKey] = uintMac
 }
@@ -711,7 +777,7 @@ func getInterfaceForLabel(label string) string {
 	if err == nil {
 		interfaceName = labelMap[strings.ToUpper(label)]
 	} else {
-		log.Println(err)
+		log.ERROR("Error reading label map from file: ", err)
 	}
 
 	return interfaceName
@@ -729,7 +795,6 @@ func getLabelForInterface(interfaceName string) (string, error) {
 			return label, nil
 		}
 	}
-
 	return "", fmt.Errorf("interface not found: %s", interfaceName)
 }
 

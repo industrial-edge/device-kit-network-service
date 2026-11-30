@@ -545,7 +545,7 @@ func Test_CreateConnection_ReturnsErrorWhenListingConnectionErrorOccurred(t *tes
 	err := gsmConnection.CreateConnection(newSetting)
 
 	assert.NotNil(t, err, "CreateConnection should  return an error when adding GSM connection")
-	assert.Equal(t, err.Error(), "failed to add GSM connection: Adding Gsm connection failed")
+	assert.Equal(t, err.Error(), "failed to delete existing GSM connections: failed to find existing GSM connections: failed to list connections: Failed to list connections")
 }
 
 func Test_CreateConnection_ReturnsErrorWhenActivatingGSMConnection_Fails(t *testing.T) {

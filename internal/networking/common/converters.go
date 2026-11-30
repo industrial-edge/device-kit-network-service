@@ -12,8 +12,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
-	"log"
 	"net"
+	log "networkservice/pkg/logger"
 )
 
 // IPFromUInt32BI converts ip in -uint32- BigIndian representation to -string- representation.
@@ -45,7 +45,7 @@ func IPToUInt32LI(ip string) uint32 {
 func ParseNetMaskSize(value string) uint32 {
 	val := net.ParseIP(value)
 	if val == nil {
-		log.Printf("Failed to parse IP: %s", value)
+		log.WARN("Failed to parse IP: ", value)
 		return 0
 	}
 	if addr := val.To4(); addr != nil {

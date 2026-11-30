@@ -84,7 +84,8 @@ func (m *MockDeviceWired) GetPropertyIP4Config() (nm.IP4Config, error) {
 
 func (m *MockDeviceWired) GetPropertyDHCP4Config() (nm.DHCP4Config, error) {
 	args := m.Called()
-	return args.Get(0).(nm.DHCP4Config), args.Error(1)
+	config, _ := args.Get(0).(nm.DHCP4Config)
+	return config, args.Error(1)
 }
 
 func (m *MockDeviceWired) GetPropertyIP6Config() (nm.IP6Config, error) {

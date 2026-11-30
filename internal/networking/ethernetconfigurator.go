@@ -7,8 +7,8 @@
 package networking
 
 import (
-	"log"
 	v1 "networkservice/api/siemens_iedge_dmapi_v1"
+	log "networkservice/pkg/logger"
 
 	nm "github.com/Wifx/gonetworkmanager/v2"
 )
@@ -20,15 +20,15 @@ type EthernetConfigurator struct {
 }
 
 func NewEthernetConfigurator(nc *NetworkConfigurator, iface *v1.Interface) (*EthernetConfigurator, error) {
-	log.Println("Initializing ethernet configurator to update interface settings")
+	log.TRACE("Initializing ethernet configurator to update interface settings")
 
 	device, err := nc.getDeviceBy(iface)
 	if err != nil {
-		log.Println("Error getting device for new ethernet configurator: ", err)
+		log.ERROR("Error getting device for new ethernet configurator: ", err)
 		return nil, err
 	}
 
-	log.Println("Successfully instantiated ethernet configurator")
+	log.TRACE("Successfully instantiated ethernet configurator")
 	return &EthernetConfigurator{
 		nc:     nc,
 		iface:  iface,
@@ -37,7 +37,7 @@ func NewEthernetConfigurator(nc *NetworkConfigurator, iface *v1.Interface) (*Eth
 }
 
 func (c *EthernetConfigurator) Configure() error {
-	log.Println("Configuring ethernet connection...")
+	log.INFO("Starting Ethernet configuration")
 
 	settings, err := c.nc.prepareSettings(c.iface, c.device)
 	if err != nil {
@@ -48,6 +48,6 @@ func (c *EthernetConfigurator) Configure() error {
 		return err
 	}
 
-	log.Println("Ethernet connection configured successfully")
+	log.INFO("Ethernet connection configured successfully")
 	return nil
 }

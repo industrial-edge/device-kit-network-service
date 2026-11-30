@@ -56,8 +56,8 @@ golint: dep ## Run golint linter
 
 golangcilint: dep ## Run golangci-lint linter
 	@echo "⇒ Running golangci-lint..."
-	@go install github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
-	@${GOPATH}/bin/golangci-lint run --out-format=checkstyle  $(PROJECT_ROOT)/... | tee -a golangcilint-report.xml
+	@go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	@${GOPATH}/bin/golangci-lint run --output.checkstyle.path=golangcilint-report.xml $(PROJECT_ROOT)/... || true
 
 gosec: dep ## Run gosec security scanner
 	@echo "⇒ Running gosec..."

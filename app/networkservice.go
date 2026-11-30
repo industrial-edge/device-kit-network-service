@@ -10,13 +10,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	v1 "networkservice/api/siemens_iedge_dmapi_v1"
 	"networkservice/internal/networking"
 	"networkservice/internal/networking/common"
+	log "networkservice/pkg/logger"
 
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,9 +38,12 @@ type IEDKService interface {
 
 // CreateServiceApp creates main app
 func CreateServiceApp() *MainApp {
+	loggerInstance := log.New()
+	level := logLevelFromEnv()
+	loggerInstance.SetLogLevel(level)
 	nm, err := nm.NewNetworkManager()
 	if err != nil {
-		log.Printf("failed to connect to NetworkManager: %v", err)
+		log.ERROR("failed to connect to NetworkManager:", err)
 		return nil
 	}
 	return &MainApp{
@@ -64,20 +68,39 @@ const errMsgInterfaceNotFound = "Interface does not exist on this device!"
 const errMsgCreateConnectionFailed = "Failed to create connection!"
 const errMsgRemoveConnectionFailed = "Failed to remove connection!"
 
+func logLevelFromEnv() log.LogLevel {
+	switch strings.ToUpper(strings.TrimSpace(os.Getenv("IE_LOG_LEVEL"))) {
+	case "", "INFO":
+		return log.LevelInfo
+	case "TRACE":
+		return log.LevelTrace
+	case "DEBUG":
+		return log.LevelDebug
+	case "WARN":
+		return log.LevelWarn
+	case "ERROR":
+		return log.LevelError
+	default:
+		value := os.Getenv("IE_LOG_LEVEL")
+		log.WARN("invalid IE_LOG_LEVEL value:", value, "using INFO")
+		return log.LevelInfo
+	}
+}
+
 // StartGRPC starts GPRC listen server.
 func (app *MainApp) StartGRPC(args []string) error {
-	const message string = "ERROR: Could not start monitor with bad arguments! \n " +
-		"Sample usage:\n  ./networkservice unix /tmp/devicemodel/ntp.socket \n" +
-		"  ./networkservice tcp localhost:50006"
+	const message string = "ERROR: Could not start monitor with bad arguments! Sample usage: ./networkservice unix" +
+		" /tmp/devicemodel/network.socket" +
+		" ./networkservice tcp localhost:50006"
 
 	if len(args) != 3 {
-		fmt.Println(message)
+		log.ERROR(message)
 		return errors.New("parameter not supported")
 	}
 	typeOfConnection := args[1]
 	address := args[2]
 	if typeOfConnection != "unix" && typeOfConnection != "tcp" {
-		fmt.Println(message)
+		log.ERROR(message)
 		return errors.New("parameter not supported: " + typeOfConnection)
 	}
 
@@ -92,7 +115,7 @@ func (app *MainApp) StartGRPC(args []string) error {
 	lis, err := net.Listen(typeOfConnection, address)
 
 	if err != nil {
-		log.Println("Failed to listen: ", err.Error())
+		log.ERROR("Failed to listen: ", err.Error())
 		return errors.New("Failed to listen: " + err.Error())
 
 	}
@@ -103,12 +126,12 @@ func (app *MainApp) StartGRPC(args []string) error {
 		}
 	}
 
-	log.Print("Started listening on : ", typeOfConnection, " - ", address)
+	log.INFO("Started listening on:", typeOfConnection, address)
 	s := grpc.NewServer()
 
 	v1.RegisterNetworkServiceServer(s, app.serverInstance)
 	if err := s.Serve(lis); err != nil {
-		log.Printf("Failed to serve: %v", err)
+		log.ERROR("Failed to serve:", err)
 		return errors.New("Failed to serve: " + err.Error())
 	}
 
@@ -123,13 +146,13 @@ func (app *MainApp) StartApp() {
 // GetAllInterfaces Returns all ETHERNET Typed network interface settings.
 func (n *networkServer) GetAllInterfaces(ctx context.Context, e *emptypb.Empty) (*v1.NetworkSettings, error) {
 
-	log.Println("GetAllInterfaces() called")
+	log.TRACE("GetAllInterfaces() called")
 	n.Lock()
 
 	retVal := &v1.NetworkSettings{Interfaces: n.configurator.GetNetworkInterfaces()}
 
 	n.Unlock()
-	log.Println("GetAllInterfaces() done")
+	log.TRACE("GetAllInterfaces() done")
 
 	return retVal, status.New(codes.OK, "Get All Interfaces Done!").Err()
 }
@@ -138,13 +161,12 @@ func (n *networkServer) GetAllInterfaces(ctx context.Context, e *emptypb.Empty) 
 func (n *networkServer) GetInterfaceWithMac(ctx context.Context,
 	request *v1.NetworkInterfaceRequest) (*v1.Interface, error) {
 
-	log.Println("GetInterfaceWithMac() called")
+	log.TRACE("GetInterfaceWithMac() called")
 	n.Lock()
 	defer n.Unlock()
 
 	retVal := n.configurator.GetInterfaceWithMac(request.Mac)
 	if retVal == nil {
-		log.Println(errMsgInterfaceNotFound)
 		return nil, status.New(codes.NotFound, errMsgInterfaceNotFound).Err()
 	}
 
@@ -153,7 +175,7 @@ func (n *networkServer) GetInterfaceWithMac(ctx context.Context,
 		retVal.GatewayInterface = true
 	}
 
-	log.Println("GetInterfaceWithMac() done")
+	log.TRACE("GetInterfaceWithMac() done")
 
 	return retVal, status.New(codes.OK, "GetInterfaceWithMac Done!").Err()
 }
@@ -194,16 +216,17 @@ func (n *networkServer) ApplySettings(ctx context.Context, newSettings *v1.Netwo
 
 func (n *networkServer) GetInterfaceWithLabel(ctx context.Context, request *v1.NetworkInterfaceRequestWithLabel) (*v1.Interface, error) {
 
-	log.Println("GetInterfaceWithLabel() called")
+	log.TRACE("GetInterfaceWithLabel() called")
 	n.Lock()
 	state := status.New(codes.OK, "GetInterfaceWithLabel Done!").Err()
 	retVal := n.configurator.GetInterfaceWithLabel(request.Label)
 	if retVal == nil {
+		log.WARN(errMsgInterfaceNotFound)
 		state = status.New(codes.NotFound, errMsgInterfaceNotFound).Err()
 	}
 
 	n.Unlock()
-	log.Println("GetInterfaceWithLabel() done")
+	log.TRACE("GetInterfaceWithLabel() done")
 
 	return retVal, state
 }
@@ -211,14 +234,13 @@ func (n *networkServer) GetInterfaceWithLabel(ctx context.Context, request *v1.N
 // CreateConnection creates a new GSM network connection with given settings.
 func (n *networkServer) CreateConnection(ctx context.Context, connSettings *v1.ConnectionSettings) (*emptypb.Empty, error) {
 
-	log.Println("CreateConnection() called")
+	log.TRACE("CreateConnection() called")
 	n.Lock()
 	state := status.New(codes.OK, "CreateConnection Done!").Err()
 
 	err := n.configurator.CreateConnection(connSettings)
 
 	if err != nil {
-		log.Println("Failed to create  connection:", err)
 		if errors.Is(err, ErrNoGSMDevice) {
 			state = status.New(codes.NotFound, err.Error()).Err()
 		} else {
@@ -226,14 +248,14 @@ func (n *networkServer) CreateConnection(ctx context.Context, connSettings *v1.C
 		}
 	}
 	n.Unlock()
-	log.Println("CreateConnection() done")
+	log.TRACE("CreateConnection() done")
 	return &emptypb.Empty{}, state
 }
 
 // RemoveConnection removes an existing GSM network connection with given settings.
 func (n *networkServer) RemoveConnection(ctx context.Context, connSettings *v1.ConnectionSettings) (*emptypb.Empty, error) {
 
-	log.Println("RemoveConnection() called")
+	log.TRACE("RemoveConnection() called")
 	n.Lock()
 	state := status.New(codes.OK, "RemoveConnection  Done!").Err()
 
@@ -242,14 +264,14 @@ func (n *networkServer) RemoveConnection(ctx context.Context, connSettings *v1.C
 		state = status.New(codes.Internal, errMsgRemoveConnectionFailed).Err()
 	}
 	n.Unlock()
-	log.Println("RemoveConnection() done")
+	log.TRACE("RemoveConnection() done")
 	return &emptypb.Empty{}, state
 }
 
 // GetInterfaceStatus returns the current status of the given cellular network interface.
 func (n *networkServer) GetInterfaceStatus(ctx context.Context,
 	request *v1.GetConnectionStatusRequest) (*v1.ConnectionStatus, error) {
-	log.Println("GetInterfaceStatus() called")
+	log.TRACE("GetInterfaceStatus() called")
 	state := status.New(codes.OK, "GetInterfaceStatus Done!").Err()
 
 	iStatus, err := n.configurator.GetInterfaceStatus(request.InterfaceName)
@@ -261,6 +283,6 @@ func (n *networkServer) GetInterfaceStatus(ctx context.Context,
 		}
 	}
 
-	log.Println("GetInterfaceStatus() done")
+	log.TRACE("GetInterfaceStatus() done")
 	return iStatus, state
 }

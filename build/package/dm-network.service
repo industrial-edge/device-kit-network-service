@@ -5,6 +5,7 @@ Description=Device Model Network Service (go)
 [Service]
 ExecStartPre=mkdir -p /var/run/devicemodel
 ExecStart=/usr/bin/networkservice unix /var/run/devicemodel/network.sock
+EnvironmentFile=-/etc/edge-agent/settings.env
 ExecReload=/bin/kill -9 $MAINPID
 Type=simple
 KillMode = process

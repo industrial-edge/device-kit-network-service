@@ -7,7 +7,7 @@
 package networking
 
 import (
-	"log"
+	log "networkservice/pkg/logger"
 
 	"networkservice/internal/networking/common"
 	"networkservice/internal/networking/connectionmanager"
@@ -39,7 +39,7 @@ func NewGatewayManager(nm nm.NetworkManager) GatewayHelper {
 }
 
 func (g *GatewayManager) Reset(interfaceName string) error {
-	log.Println("Resetting gateway for device: ", interfaceName)
+	log.INFO("Resetting gateway for device: ", interfaceName)
 
 	devicesMap, err := g.deviceManager.GetAvailableDevicesMap()
 	if err != nil {
@@ -48,7 +48,7 @@ func (g *GatewayManager) Reset(interfaceName string) error {
 
 	device, exists := devicesMap[interfaceName]
 	if !exists {
-		log.Println("Device not found: ", interfaceName)
+		log.WARN("Device not found: ", interfaceName)
 		return nil
 	}
 
@@ -67,21 +67,21 @@ func (g *GatewayManager) Reset(interfaceName string) error {
 		return err
 	}
 
-	log.Println("Resetting route metric for previous gateway...")
+	log.TRACE("Resetting route metric for previous gateway...")
 	g.connUtils.ConfigureGateway(connSettings, common.RouteMetricLowestPriority)
 
-	log.Println("Updating connection settings for previous gateway")
+	log.TRACE("Updating connection settings for previous gateway")
 	if err := g.connManager.UpdateConnection(conn, connSettings); err != nil {
 		return err
 	}
 
 	// Reactivate the connection to apply the new settings,
 	// specifically the updated route metric for the gateway
-	log.Println("Activating connection for previous gateway")
+	log.TRACE("Activating connection for previous gateway")
 	if err := g.connManager.ActivateConnectionWithRetry(conn, device); err != nil {
 		return err
 	}
 
-	log.Println("Successfully reset gateway for previous gateway")
+	log.INFO("Successfully reset gateway for previous gateway")
 	return nil
 }

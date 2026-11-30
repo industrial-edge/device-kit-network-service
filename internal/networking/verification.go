@@ -9,10 +9,10 @@ package networking
 import (
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	v1 "networkservice/api/siemens_iedge_dmapi_v1"
 	"networkservice/internal/networking/common"
+	log "networkservice/pkg/logger"
 	"strings"
 )
 
@@ -30,10 +30,10 @@ func verify(newSettings *v1.NetworkSettings, configurator *NetworkConfigurator) 
 
 	for _, element := range newSettings.Interfaces {
 
-		// GSM interface should be verified first, 
+		// GSM interface should be verified first,
 		// Check the APN and if specified, the DNS server addresses, then it checks that the nameserver IP(s) are valid.
-		// if the GSM interface we are validating then we should not continue with other validations like MAC address, 
-		// static IP configuration and routes because they are not relevant for GSM interface 
+		// if the GSM interface we are validating then we should not continue with other validations like MAC address,
+		// static IP configuration and routes because they are not relevant for GSM interface
 		if element.GetGsmConfiguration() != nil {
 			verifyGSMConfigNotEmpty(element, resultOut)
 			if element.DNSConfig != nil {
@@ -62,8 +62,7 @@ func verify(newSettings *v1.NetworkSettings, configurator *NetworkConfigurator) 
 	var err error
 	if len(errorMessages) > 0 {
 		err = errors.New(errorMessages)
-		log.Println("Verification result:")
-		log.Println(errorMessages)
+		log.WARN("Verification result:", errorMessages)
 	}
 	return resultOut.retVal, err
 }
