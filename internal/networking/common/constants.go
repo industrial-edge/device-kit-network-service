@@ -19,6 +19,8 @@ const (
 	MACAddressKey = "mac-address"
 	// DNSKey
 	DNSKey = "dns"
+	// DHCPDomainNameServersKey
+	DHCPDomainNameServersKey = "domain_name_servers"
 	// DNSSearchKey
 	DNSSearchKey = "dns-search"
 	// DNSIgnoreAuto

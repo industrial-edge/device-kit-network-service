@@ -8,7 +8,7 @@ package devicemanager
 
 import (
 	"errors"
-	"log"
+	log "networkservice/pkg/logger"
 
 	"networkservice/internal/networking/interfaces"
 
@@ -32,20 +32,20 @@ func NewDeviceManager(nm nm.NetworkManager) interfaces.DeviceHelper {
 }
 
 func (d *DeviceManager) GetAvailableDevicesMap() (map[string]nm.Device, error) {
-	log.Println("Retrieving available devices from NetworkManager...")
+	log.TRACE("Retrieving available devices from NetworkManager...")
 
 	devicesMap := make(map[string]nm.Device)
 
 	devices, err := d.nm.GetDevices()
 	if err != nil {
-		log.Println("Failed to get devices from NetworkManager: ", err)
+		log.ERROR("Failed to get devices from NetworkManager: ", err)
 		return nil, err
 	}
 
 	for _, device := range devices {
 		ifaceName, err := device.GetPropertyInterface()
 		if err != nil {
-			log.Println("Failed to get device interface name: ", err)
+			log.ERROR("Failed to get device interface name: ", err)
 			return nil, err
 		}
 
@@ -59,14 +59,14 @@ func (d *DeviceManager) GetAvailableDevicesMap() (map[string]nm.Device, error) {
 		}
 	}
 
-	log.Println("Successfully retrieved available devices")
+	log.TRACE("Successfully retrieved available devices")
 	return devicesMap, nil
 }
 
 func (d *DeviceManager) isSupportedDeviceType(device nm.Device) (bool, error) {
 	deviceType, err := device.GetPropertyDeviceType()
 	if err != nil {
-		log.Println("Failed to get device type: ", err)
+		log.ERROR("Failed to get device type: ", err)
 		return false, err
 	}
 
@@ -78,18 +78,18 @@ func (d *DeviceManager) isSupportedDeviceType(device nm.Device) (bool, error) {
 }
 
 func (d *DeviceManager) GetGSMDevice(name string) (nm.Device, error) {
-	log.Printf("Retrieving GSM device: %s...\n", name)
+	log.TRACE("Retrieving GSM device: ", name)
 
 	devices, err := d.nm.GetDevices()
 	if err != nil {
-		log.Println("Failed to get devices: ", err)
+		log.ERROR("Failed to get devices: ", err)
 		return nil, err
 	}
 
 	for _, device := range devices {
 		deviceType, err := device.GetPropertyDeviceType()
 		if err != nil {
-			log.Println("Failed to get device type: ", err)
+			log.ERROR("Failed to get device type: ", err)
 			continue
 		}
 
@@ -97,12 +97,12 @@ func (d *DeviceManager) GetGSMDevice(name string) (nm.Device, error) {
 		if deviceType == nm.NmDeviceTypeModem {
 			deviceName, err := device.GetPropertyInterface()
 			if err != nil {
-				log.Println("Failed to get device interface name: ", err)
+				log.ERROR("Failed to get device interface name: ", err)
 				return nil, err
 			}
 
 			if deviceName == name {
-				log.Println("Successfully retrieved GSM device: ", name)
+				log.TRACE("Successfully retrieved GSM device: ", name)
 				return device, nil
 			}
 		}

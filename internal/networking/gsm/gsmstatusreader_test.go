@@ -77,7 +77,6 @@ func Test_ReadStatus_Success(t *testing.T) {
 	assert.NoError(t, parseErr)
 }
 
-
 func Test_ReadStatus_NoModemFound(t *testing.T) {
 
 	mockModemManager := new(mockgmm.MockModemManager)
@@ -92,7 +91,6 @@ func Test_ReadStatus_NoModemFound(t *testing.T) {
 	assert.Equal(t, common.ConnStateNoModem, status.ConnectionState)
 	assert.Equal(t, "no modem found", status.ConnectionFailedReason)
 }
-
 
 func Test_getCarrierInfo_Success(t *testing.T) {
 	mockModem := &mockgmm.MockModem{}

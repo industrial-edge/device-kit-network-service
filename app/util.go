@@ -8,7 +8,7 @@ package app
 
 import (
 	"errors"
-	"log"
+	log "networkservice/pkg/logger"
 	"os"
 	"os/user"
 	"strconv"
@@ -26,7 +26,7 @@ func chownSocket(address string, userName string, groupName string) error {
 		if err3 != nil || err4 != nil {
 			return errors.New("File permissions failed")
 		} else {
-			log.Println(uid, " : ", gid)
+			log.DEBUG("UserId and GroupId is ", uid, gid)
 			return nil
 		}
 	} else {

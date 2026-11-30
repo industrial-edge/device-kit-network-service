@@ -7,12 +7,12 @@
 package networking
 
 import (
-	"log"
 	v1 "networkservice/api/siemens_iedge_dmapi_v1"
 	"networkservice/internal/networking/common"
 	"networkservice/internal/networking/connectionmanager"
 	"networkservice/internal/networking/devicemanager"
 	"networkservice/internal/networking/interfaces"
+	log "networkservice/pkg/logger"
 	"time"
 
 	nm "github.com/Wifx/gonetworkmanager/v2"
@@ -76,7 +76,7 @@ func buildIfaceInfoList(ifaces []*v1.Interface) []*ifaceInfo {
 }
 
 func (h *InterfaceStateHandler) Backup() error {
-	log.Println("Backing up connection details for all existing interfaces...")
+	log.TRACE("Backing up connection details for all existing interfaces...")
 
 	devicesMap, err := h.deviceManager.GetAvailableDevicesMap()
 	if err != nil {
@@ -88,7 +88,7 @@ func (h *InterfaceStateHandler) Backup() error {
 
 		device, exists := devicesMap[deviceName]
 		if !exists {
-			log.Printf("No existing device found for name: %s skipping backup...\n", deviceName)
+			log.DEBUG("Skipping backup. No existing device found for name: ", deviceName)
 			continue
 		}
 
@@ -98,7 +98,7 @@ func (h *InterfaceStateHandler) Backup() error {
 		}
 	}
 
-	log.Println("Successfully backed up connection details for all existing interfaces")
+	log.TRACE("Successfully backed up connection details for all existing interfaces")
 	return nil
 }
 
@@ -108,7 +108,7 @@ func (h *InterfaceStateHandler) backupConnection(info *ifaceInfo, device nm.Devi
 	var conn nm.Connection
 	var connSettings nm.ConnectionSettings
 
-	log.Println("Backing up connection details for device: ", deviceName, " ...")
+	log.DEBUG("Backing up connection details for device: ", deviceName, " ...")
 
 	conn, isConnActive, err := h.connManager.FindConnectionWithStatus(device)
 	if err != nil {
@@ -116,7 +116,7 @@ func (h *InterfaceStateHandler) backupConnection(info *ifaceInfo, device nm.Devi
 	}
 
 	if conn == nil {
-		log.Printf("No connection found for device: %s, skipping backup...\n", deviceName)
+		log.DEBUG("Skipping backup. No connection found for device: ", deviceName)
 		return nil
 	}
 
@@ -126,7 +126,7 @@ func (h *InterfaceStateHandler) backupConnection(info *ifaceInfo, device nm.Devi
 	}
 
 	if connSettings == nil {
-		log.Printf("No connection settings found for device: %s, skipping backup...\n", deviceName)
+		log.DEBUG("Skipping backup. No connection settings found for device: ", deviceName)
 		return nil
 	}
 
@@ -134,7 +134,7 @@ func (h *InterfaceStateHandler) backupConnection(info *ifaceInfo, device nm.Devi
 	// We do not do this for GSM since we want to ensure that the same connection profile gets restored during rollback
 	// Furthermore the GSM connection has properties that are not reflected in the connection settings map (like PIN, Username & Password).
 	if info.ifaceType == common.InterfaceTypeEthernet {
-		log.Println("Building connection settings for backup of ethernet device: ", deviceName, " ...")
+		log.DEBUG("Building connection settings for backup of ethernet device: ", deviceName, " ...")
 		connSettings = h.buildEthernetSettingsForBackup(connSettings)
 	}
 
@@ -148,7 +148,7 @@ func (h *InterfaceStateHandler) backupConnection(info *ifaceInfo, device nm.Devi
 		connSettings: connSettings,
 	})
 
-	log.Println("Successfully backed up connection details for device: ", deviceName)
+	log.TRACE("Successfully backed up connection details for device: ", deviceName)
 	return nil
 }
 
@@ -175,7 +175,7 @@ func (h *InterfaceStateHandler) buildEthernetSettingsForBackup(backup nm.Connect
 func (h *InterfaceStateHandler) Restore() error {
 	h.reorderBackups()
 
-	log.Println("Restoring connection settings for all backups...")
+	log.TRACE("Restoring connection settings for all backups...")
 
 	for _, backup := range h.backups {
 		if err := h.restoreBackup(backup); err != nil {
@@ -183,12 +183,12 @@ func (h *InterfaceStateHandler) Restore() error {
 		}
 	}
 
-	log.Println("Successfully restored connection settings for all backups")
+	log.TRACE("Successfully restored connection settings for all backups")
 	return nil
 }
 
 func (h *InterfaceStateHandler) restoreBackup(backup *backup) error {
-	log.Println("Restoring connection settings for device: ", backup.ifaceName, " ...")
+	log.TRACE("Restoring connection settings for device: ", backup.ifaceName, " ...")
 
 	switch backup.ifaceType {
 	case common.InterfaceTypeEthernet:
@@ -200,11 +200,11 @@ func (h *InterfaceStateHandler) restoreBackup(backup *backup) error {
 			return err
 		}
 	default:
-		log.Printf("Unsupported interface type for device: %s, skipping restore...\n", backup.ifaceName)
+		log.DEBUG("Unsupported interface type for device: ", backup.ifaceName, ", skipping restore...")
 		return nil
 	}
 
-	log.Println("Successfully restored connection settings for device: ", backup.ifaceName)
+	log.TRACE("Successfully restored connection settings for device: ", backup.ifaceName)
 	return nil
 }
 
@@ -220,13 +220,13 @@ func (h *InterfaceStateHandler) restoreEthernetConnection(backup *backup) error 
 	if conn != nil {
 		// If connection already exists, delete it before restoring the backup connection settings
 		// this ensures that only one connection profile exists per ethernet device.
-		log.Println("Deleting existing (newly added) ethernet connection as part of rollback")
+		log.TRACE("Deleting existing (newly added) ethernet connection as part of rollback")
 		if err := h.connManager.DeleteConnection(conn); err != nil {
 			return err
 		}
 	}
 
-	log.Println("Adding backup connection for ethernet device as part of rollback")
+	log.TRACE("Adding backup connection for ethernet device as part of rollback")
 
 	newConn, err := h.connManager.AddConnection(backup.connSettings)
 	if err != nil {
@@ -247,7 +247,7 @@ func (h *InterfaceStateHandler) restoreEthernetConnState(backup *backup, isActiv
 	if isActive && !wasActive {
 		// If the connection is currently active but was not active before, we deactivate it
 		// during rollback to restore the original state.
-		log.Println("Deactivating ethernet connection as part of rollback")
+		log.TRACE("Deactivating ethernet connection as part of rollback")
 		if err := h.connManager.DeactivateConnection(device); err != nil {
 			return err
 		}
@@ -257,7 +257,7 @@ func (h *InterfaceStateHandler) restoreEthernetConnState(backup *backup, isActiv
 	if wasActive {
 		// Irrespective of whether the connection is active or not, if it was active before, we activate it
 		// during rollback to ensure that the original state is restored.
-		log.Println("Activating ethernet connection as part of rollback")
+		log.TRACE("Activating ethernet connection as part of rollback")
 		if err := h.connManager.ActivateConnectionWithRetry(newConn, device); err != nil {
 			return err
 		}
@@ -265,7 +265,7 @@ func (h *InterfaceStateHandler) restoreEthernetConnState(backup *backup, isActiv
 	}
 
 	// If the connection was not active before and is not active now, no action is needed
-	log.Println("Ethernet connection state does not require changes during rollback")
+	log.TRACE("Ethernet connection state does not require changes during rollback")
 	return nil
 }
 
@@ -274,12 +274,12 @@ func (h *InterfaceStateHandler) restoreGSMConnection(backup *backup) error {
 	conn := backup.conn
 	connSettings := backup.connSettings
 
-	log.Println("Restoring GSM connection settings as part of rollback")
+	log.TRACE("Restoring GSM connection settings as part of rollback")
 	if err := h.connManager.UpdateConnection(conn, connSettings); err != nil {
 		return err
 	}
 
-	log.Println("Activating GSM connection with retry as part of rollback")
+	log.TRACE("Activating GSM connection with retry as part of rollback")
 	if err := h.connManager.ActivateConnectionWithRetry(conn, device); err != nil {
 		return err
 	}
@@ -288,17 +288,17 @@ func (h *InterfaceStateHandler) restoreGSMConnection(backup *backup) error {
 }
 
 func (h *InterfaceStateHandler) reorderBackups() {
-	log.Println("Reordering backups to prioritize gateway interfaces...")
+	log.TRACE("Reordering backups to prioritize gateway interfaces...")
 
 	for i, b := range h.backups {
 		if b.wasGateway {
 			if i != 0 {
 				h.backups[0], h.backups[i] = h.backups[i], h.backups[0]
 			}
-			log.Println("Backups reordered")
+			log.TRACE("Backups reordered")
 			return
 		}
 	}
 
-	log.Println("No need to reorder backups")
+	log.TRACE("No need to reorder backups")
 }

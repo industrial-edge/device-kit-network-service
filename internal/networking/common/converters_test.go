@@ -44,6 +44,18 @@ func Test_SuccessConvertIPToUInt32LI(t *testing.T) {
 	assert.Equal(t, expectedResult, result, "IPToUInt32LI result should match expected value")
 }
 
+func Test_FailureConvertIPToUInt32BI_InvalidIPv4(t *testing.T) {
+	result := IPToUInt32BI("192.168.1.256")
+
+	assert.Zero(t, result)
+}
+
+func Test_FailureConvertIPToUInt32LI_IPv6Input(t *testing.T) {
+	result := IPToUInt32LI("2001:db8::1")
+
+	assert.Zero(t, result)
+}
+
 func Test_SuccessParseNetMaskSize(t *testing.T) {
 	ip := "255.255.255.0"
 	expectedResult := uint32(24)

@@ -64,6 +64,8 @@ _Network Service_ is developed in the Go programming language using gRPC for int
 
 > To see the status and logs of the deb package running as daemon(systemd service) directly from the command line, the following commands can be run: `systemctl status dm-network`, `journalctl -fu dm-network`
 
+The service reads `IE_LOG_LEVEL` from its environment. Supported values are `TRACE`, `DEBUG`, `INFO`, `WARN`, and `ERROR`; the default is `INFO`.
+
 # Contributing IE Device Kit Repository
 Please check our [contribution guideline](CONTRIBUTING.md). 
 
